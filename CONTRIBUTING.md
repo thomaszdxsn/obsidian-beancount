@@ -81,13 +81,50 @@ Maintainers only. Release assets are built by CI so the published `main.js`
 matches the source and carries a GitHub build-provenance attestation; never
 upload a locally built file.
 
-1. From `apps/obsidian-plugin`, run `npm version <x.y.z>`. This bumps
-   `package.json` and writes the version into the root `manifest.json` and
-   `versions.json`.
-2. Push a tag equal to that version (no `v` prefix).
-   `.github/workflows/release.yml` lints, builds, tests, attests, and drafts a
-   GitHub release with `main.js`, `manifest.json`, and `styles.css`.
-3. Publish the draft.
+`.github/workflows/release.yml` runs on every tag push (`tags: "*"`). It then
+requires `$GITHUB_REF_NAME` to equal `manifest.json`'s `version` exactly
+(plain `x.y.z`, no `v` prefix). A `v0.2.3` tag still starts the workflow and
+fails that check. The draft step is `gh release create "$GITHUB_REF_NAME"
+--title "$GITHUB_REF_NAME" --draft` plus `main.js`, `manifest.json`, and
+`styles.css` — no `--notes` / `--generate-notes`, so the draft body is empty.
+Publishing that draft as-is ships no release notes.
+
+Do not run a bare `npm version <x.y.z>`. npm's default `tag-version-prefix` is
+`v`, so it would create `v<x.y.z>` (and a version commit) unless tagging is
+disabled.
+
+1. On a branch from current `main`, from `apps/obsidian-plugin`:
+
+   ```sh
+   npm version <x.y.z> --no-git-tag-version
+   ```
+
+   This writes `package.json` and runs the `version` script
+   (`node version-bump.mjs && git add ../../manifest.json ../../versions.json`).
+   `version-bump.mjs` copies `npm_package_version` into the root
+   `manifest.json` and records `minAppVersion` in `versions.json`.
+   `--no-git-tag-version` skips npm's commit and tag. `package.json` is
+   updated on disk but not staged by that script.
+2. Point the matching heading in [CHANGELOG.md](./CHANGELOG.md) at
+   `## <x.y.z>`. Stage `apps/obsidian-plugin/package.json`, root
+   `manifest.json`, `versions.json`, and `CHANGELOG.md`, commit, open a
+   PR, and merge to `main`. Do not tag yet.
+3. After the merge, on that merge commit on `main` (not the PR branch tip):
+
+   ```sh
+   git checkout main && git pull
+   git tag <x.y.z> <merge-commit-sha>
+   git push origin <x.y.z>
+   ```
+
+   The tag name must be the plain version (`0.2.3`, not `v0.2.3`).
+4. Wait for the Release workflow. It installs with `--frozen-lockfile`,
+   checks the tag against `manifest.json`, then `pnpm lint`, `pnpm build`,
+   `pnpm test`, attests the three assets, and opens a **draft** GitHub
+   release titled `<x.y.z>`.
+5. Open the draft. Confirm `main.js`, `manifest.json`, and `styles.css`
+   are attached. Paste the `## <x.y.z>` section from `CHANGELOG.md` into
+   the draft body. Then Publish. Do not Publish with an empty body.
 
 ## License
 
